@@ -10,8 +10,21 @@ function createGooglePlay(env = process.env, request = fetch) {
   const product = env.GOOGLE_PLAY_PRODUCT_ID;
   const basePlan = env.GOOGLE_PLAY_BASE_PLAN_ID;
   const keyFile = env.GOOGLE_PLAY_SERVICE_ACCOUNT_FILE;
-  if (!product || !basePlan || !keyFile) return null;
-  const key = JSON.parse(readFileSync(keyFile, 'utf8'));
+  const keyJson = env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON?.trim();
+  if (!product && !basePlan && !keyFile && !keyJson) return null;
+  if (!product || !basePlan || (!keyJson && !keyFile)) {
+    throw new Error('Incomplete Google Play configuration');
+  }
+  let key;
+  try {
+    key = JSON.parse(keyJson || readFileSync(keyFile, 'utf8'));
+  } catch {
+    throw new Error('Invalid Google Play service account configuration');
+  }
+  if (typeof key?.client_email !== 'string' || !key.client_email.trim() ||
+      typeof key.private_key !== 'string' || !key.private_key.trim()) {
+    throw new Error('Google Play service account requires client_email and private_key');
+  }
   const packageName = env.GOOGLE_PLAY_PACKAGE_NAME || 'com.velotv.player';
   const api = publisherUrl + encodeURIComponent(packageName);
   let credentials;

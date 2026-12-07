@@ -5,3 +5,9 @@ node_modules/
 *.pem
 *.zip
 *.md
+
+
+# Google Cloud Service Account
+**/JSON google cloud APIKey/
+**/velotv-6efd33b63ff1.json
+**/play-service-account.json

@@ -1,5 +1,4 @@
 const mysql = require('mysql2/promise');
-const { readFileSync } = require('node:fs');
 
 async function connectDatabase(env = process.env) {
   const url = new URL(env.DATABASE_URL);
