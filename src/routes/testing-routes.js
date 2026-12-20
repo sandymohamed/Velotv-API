@@ -126,7 +126,7 @@ function testingRoutes(pool, key) {
 
   router.get('/api/admin/console/testing/campaigns/:id/report', async(req,res)=>{
     const id=z.coerce.number().int().positive().parse(req.params.id);
-    const [daily]=await pool.execute('SELECT activity_date,COUNT(*) devices, SUM(app_opened) app_opened, SUM(playlist_loaded) playlist_loaded, SUM(playback_started) playback_started, SUM(playback_completed) playback_completed, SUM(playback_errors) playback_errors FROM velotv_testing_daily_activity WHERE campaign_id=? GROUP BY activity_date ORDER BY activity_date DESC LIMIT 90',[id]);
+    const [daily]=await pool.execute('SELECT activity_date,COUNT(*) devices, SUM(app_opened) app_opened, SUM(playlist_loaded) playlist_loaded, SUM(live_opened) live_opened, SUM(movies_opened) movies_opened, SUM(series_opened) series_opened, SUM(playlist_sync_completed) playlist_sync_completed, SUM(playback_started) playback_started, SUM(playback_completed) playback_completed, SUM(playback_errors) playback_errors FROM velotv_testing_daily_activity WHERE campaign_id=? GROUP BY activity_date ORDER BY activity_date DESC LIMIT 90',[id]);
     const [events]=await pool.execute('SELECT e.event_type,COUNT(*) total FROM velotv_testing_events e JOIN velotv_testing_devices d ON d.id=e.testing_device_id WHERE d.campaign_id=? GROUP BY e.event_type ORDER BY total DESC',[id]);
     res.json({daily,events});
   });
