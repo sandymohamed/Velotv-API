@@ -53,7 +53,7 @@ const digest = id => createHash('sha256').update('velotv-testing-v1:' + id.toLow
 const iso = value => new Date(value).toISOString().slice(0,19).replace('T',' ');
 
 async function completeExpiredCampaigns(pool) {
-  await pool.execute("UPDATE velotv_testing_campaigns c SET c.status='completed',c.updated_at=UTC_TIMESTAMP() WHERE c.status='active' AND NOT EXISTS (SELECT 1 FROM velotv_testing_campaign_windows w WHERE w.campaign_id=c.id AND w.ends_at>UTC_TIMESTAMP())");
+  await pool.execute("UPDATE velotv_testing_campaigns SET status='completed',updated_at=UTC_TIMESTAMP() WHERE status='active' AND NOT EXISTS (SELECT 1 FROM velotv_testing_campaign_windows w WHERE w.campaign_id=velotv_testing_campaigns.id AND w.ends_at>UTC_TIMESTAMP())");
 }
 
 function testingRoutes(pool, key) {
