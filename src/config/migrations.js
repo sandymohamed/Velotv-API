@@ -24,7 +24,7 @@ async function migrate(pool) {
     ) ENGINE=InnoDB`);
 
     const files = (await readdir(directory))
-      .filter(file => /^\\d{3}_[a-z_]+\\.sql$/.test(file))
+      .filter(file => /^\d{3}_[a-z_]+\.sql$/.test(file))
       .sort();
     const [history] = await db.execute('SELECT * FROM velotv_schema_migrations ORDER BY filename');
 
@@ -50,7 +50,7 @@ async function migrate(pool) {
     }
 
     for (const [index, file] of files.entries()) {
-      const text = (await readFile(join(directory, file), 'utf8')).replace(/\\r\\n/g, '\n');
+      const text = (await readFile(join(directory, file), 'utf8')).replace(/\r\n/g, '\n');
       const checksum = hash(text);
       if (history[index]) {
         const appliedOriginalBootstrap = file === bootstrapFile && history[index].checksum === originalBootstrapChecksum;
@@ -69,7 +69,7 @@ async function migrate(pool) {
         [file, checksum]
       );
 
-      const statements = text.replace(/^--[^\\n]*$/gm, '').split(';').filter(statement => statement.trim());
+      const statements = text.replace(/^--[^\n]*$/gm, '').split(';').filter(statement => statement.trim());
       for (let statementIndex = 0; statementIndex < statements.length; statementIndex += 1) {
         try {
           await db.query(statements[statementIndex]);
