@@ -52,6 +52,10 @@ const playlistSchema = z.object({
 const digest = id => createHash('sha256').update('velotv-testing-v1:' + id.toLowerCase()).digest('hex');
 const iso = value => new Date(value).toISOString().slice(0,19).replace('T',' ');
 
+async function completeExpiredCampaigns(pool) {
+  await pool.execute(\"UPDATE velotv_testing_campaigns c SET c.status='completed',c.updated_at=UTC_TIMESTAMP() WHERE c.status='active' AND NOT EXISTS (SELECT 1 FROM velotv_testing_campaign_windows w WHERE w.campaign_id=c.id AND w.ends_at>UTC_TIMESTAMP())\");
+}
+
 function testingRoutes(pool, key) {
   const router = Router();
   router.use('/api/admin/console/testing', authenticate(pool, key, ['admin']));
@@ -67,6 +71,7 @@ function testingRoutes(pool, key) {
   });
 
   router.get('/api/admin/console/testing/campaigns', async (_req,res) => {
+    await completeExpiredCampaigns(pool);
     const [campaigns] = await pool.execute(`SELECT c.*,
       (SELECT COUNT(*) FROM velotv_testing_devices d WHERE d.campaign_id=c.id) enrolled_devices,
       (SELECT COUNT(*) FROM velotv_testing_devices d WHERE d.campaign_id=c.id AND d.status='active') active_devices,
@@ -242,6 +247,7 @@ function testingRoutes(pool, key) {
 
   // Public app endpoints. Device identifiers are hashed before persistence.
   router.post('/api/apps/testing/register', async(req,res)=>{
+    await completeExpiredCampaigns(pool);
     const v=z.object({android_id:z.string().regex(/^[a-f0-9]{16}$/i),type:z.number().int().positive().default(1),app_version:z.string().max(40).default(''),platform:z.enum(['android','android_tv']).default('android')}).strict().parse(req.body);
     const deviceDigest=digest(v.android_id);
     const [campaigns]=await pool.execute("SELECT * FROM velotv_testing_campaigns WHERE status='active' AND EXISTS(SELECT 1 FROM velotv_testing_campaign_windows w WHERE w.campaign_id=velotv_testing_campaigns.id AND w.starts_at<=UTC_TIMESTAMP() AND w.ends_at>UTC_TIMESTAMP()) ORDER BY id DESC");
@@ -266,6 +272,7 @@ function testingRoutes(pool, key) {
   });
 
   router.get('/api/apps/testing/status', async(req,res)=>{
+    await completeExpiredCampaigns(pool);
     const v=z.object({android_id:z.string().regex(/^[a-f0-9]{16}$/i),type:z.coerce.number().int().positive().default(1)}).parse(req.query);
     const deviceDigest=digest(v.android_id);
     const [rows]=await pool.execute(`SELECT d.id,d.status,d.campaign_id,c.name campaign_name,(SELECT MAX(w2.ends_at) FROM velotv_testing_campaign_windows w2 WHERE w2.campaign_id=c.id AND w2.starts_at<=UTC_TIMESTAMP() AND w2.ends_at>UTC_TIMESTAMP()) active_until,
@@ -283,6 +290,7 @@ function testingRoutes(pool, key) {
   });
 
   router.post('/api/apps/testing/events', async(req,res)=>{
+    await completeExpiredCampaigns(pool);
     const v=eventSchema.parse(req.body),deviceDigest=digest(v.android_id);
     const [[device]]=await pool.execute(`SELECT d.id,d.campaign_id,c.detailed_tracking FROM velotv_testing_devices d
       JOIN velotv_testing_campaigns c ON c.id=d.campaign_id WHERE d.device_digest=? AND d.device_type=? AND d.status='active'
