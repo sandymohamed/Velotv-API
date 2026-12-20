@@ -114,6 +114,13 @@ function testingRoutes(pool, key) {
     res.json({windows});
   });
 
+  router.get('/api/admin/console/testing/campaigns/:id/report', async(req,res)=>{
+    const id=z.coerce.number().int().positive().parse(req.params.id);
+    const [daily]=await pool.execute('SELECT activity_date,COUNT(*) devices, SUM(app_opened) app_opened, SUM(playlist_loaded) playlist_loaded, SUM(playback_started) playback_started, SUM(playback_completed) playback_completed, SUM(playback_errors) playback_errors FROM velotv_testing_daily_activity WHERE campaign_id=? GROUP BY activity_date ORDER BY activity_date DESC LIMIT 90',[id]);
+    const [events]=await pool.execute('SELECT e.event_type,COUNT(*) total FROM velotv_testing_events e JOIN velotv_testing_devices d ON d.id=e.testing_device_id WHERE d.campaign_id=? GROUP BY e.event_type ORDER BY total DESC',[id]);
+    res.json({daily,events});
+  });
+
   router.get('/api/admin/console/testing/campaigns/:id/devices', async(req,res)=>{
     const id=z.coerce.number().int().positive().parse(req.params.id);
     const status=z.enum(['all','pending','active','rejected','completed']).default('all').parse(req.query.status);
@@ -131,7 +138,7 @@ function testingRoutes(pool, key) {
       if(v.action==='approve'){
         const [[campaign]]=await db.execute('SELECT * FROM velotv_testing_campaigns WHERE id=? FOR UPDATE',[device.campaign_id]);
         const [[{active}]]=await db.execute("SELECT COUNT(*) active FROM velotv_testing_devices WHERE campaign_id=? AND status IN ('pending','active')",[device.campaign_id]);
-        if(active>campaign.max_devices) throw new HttpError(409,'Campaign capacity is full.');
+        // This is an explicit administrator approval; it may exceed the campaign cap.
         await db.execute("UPDATE velotv_testing_devices SET status='active',approved_at=UTC_TIMESTAMP(),notes=? WHERE id=?",[v.notes,id]);
       } else await db.execute("UPDATE velotv_testing_devices SET status='rejected',notes=? WHERE id=?",[v.notes,id]);
       await db.execute('INSERT INTO velotv_admin_activity(admin_id,action,target_id) VALUES (?,?,?)',[req.user.id,'testing_device_'+v.action,id]);
@@ -146,6 +153,13 @@ function testingRoutes(pool, key) {
     res.json({daily,events});
   });
 
+  router.get('/api/admin/console/testing/playlists/:id', async(req,res)=>{
+    const id=z.coerce.number().int().positive().parse(req.params.id);
+    const [[playlist]]=await pool.execute('SELECT id,name,description,version,status,playlist_json FROM velotv_testing_demo_playlists WHERE id=?',[id]);
+    if(!playlist) throw new HttpError(404,'Demo playlist not found.');
+    const [versions]=await pool.execute('SELECT version,change_note,created_at FROM velotv_testing_playlist_versions WHERE playlist_id=? ORDER BY version DESC',[id]);
+    res.json({playlist,versions});
+  });
   router.get('/api/admin/console/testing/playlists', async(_req,res)=>{
     const [playlists]=await pool.execute('SELECT id,name,description,version,status,created_at,updated_at FROM velotv_testing_demo_playlists ORDER BY id DESC');
     res.json({playlists});
@@ -173,6 +187,13 @@ function testingRoutes(pool, key) {
       return next;
     });
     res.json({id,version});
+  });
+  router.post('/api/admin/console/testing/devices/:id/resync', async(req,res)=>{
+    const id=z.coerce.number().int().positive().parse(req.params.id);
+    const [r]=await pool.execute('UPDATE velotv_testing_devices SET last_playlist_version=NULL WHERE id=?',[id]);
+    if(!r.affectedRows) throw new HttpError(404,'Testing device not found.');
+    await pool.execute('INSERT INTO velotv_admin_activity(admin_id,action,target_id) VALUES (?,?,?)',[req.user.id,'testing_device_resync_requested',id]);
+    res.json({id,resync_requested:true,delivery:'The device receives the current published version on its next testing status sync.'});
   });
   router.post('/api/admin/console/testing/playlists/:id/publish', async(req,res)=>{
     const id=z.coerce.number().int().positive().parse(req.params.id);
@@ -213,7 +234,7 @@ function testingRoutes(pool, key) {
   router.post('/api/apps/testing/register', async(req,res)=>{
     const v=z.object({android_id:z.string().regex(/^[a-f0-9]{16}$/i),type:z.number().int().positive().default(1),app_version:z.string().max(40).default(''),platform:z.enum(['android','android_tv']).default('android')}).strict().parse(req.body);
     const deviceDigest=digest(v.android_id);
-    const [campaigns]=await pool.execute("SELECT * FROM velotv_testing_campaigns WHERE status='active' AND EXISTS(SELECT 1 FROM velotv_testing_campaign_windows w WHERE w.campaign_id=velotv_testing_campaigns.id AND w.starts_at<=UTC_TIMESTAMP() AND w.ends_at>UTC_TIMESTAMP()) ORDER BY id DESC");
+    const [campaigns]=await pool.execute("SELECT * FROM velotv_testing_campaigns WHERE status='active' AND starts_at<=UTC_TIMESTAMP() AND ends_at>UTC_TIMESTAMP() ORDER BY id DESC");
     for(const campaign of campaigns){
       if(!campaign.auto_enrollment) continue;
       const result=await transaction(pool,async db=>{
@@ -224,10 +245,10 @@ function testingRoutes(pool, key) {
           return {id:existing.id,status:existing.status,campaign_id:campaign.id,already:true};
         }
         const [[{used}]]=await db.execute("SELECT COUNT(*) used FROM velotv_testing_devices WHERE campaign_id=? AND status IN ('pending','active')",[campaign.id]);
-        if(used>=locked.max_devices) return null;
-        const status=locked.auto_activation?'active':'pending';
+        const capacityFull=used>=locked.max_devices;
+        const status=locked.auto_activation && !capacityFull ? 'active' : 'pending';
         const [insert]=await db.execute('INSERT INTO velotv_testing_devices(campaign_id,device_digest,device_type,app_version,platform,status,approved_at,last_seen_at) VALUES (?,?,?,?,?,?,IF(?="active",UTC_TIMESTAMP(),NULL),UTC_TIMESTAMP())',[campaign.id,deviceDigest,v.type,v.app_version,v.platform,status,status]);
-        return {id:insert.insertId,status,campaign_id:campaign.id,already:false};
+        return {id:insert.insertId,status,campaign_id:campaign.id,already:false,capacity_full:capacityFull};
       });
       if(result) return res.status(result.already?200:201).json({enrollment:result});
     }
@@ -242,18 +263,22 @@ function testingRoutes(pool, key) {
       FROM velotv_testing_devices d JOIN velotv_testing_campaigns c ON c.id=d.campaign_id
       LEFT JOIN velotv_testing_demo_playlists p ON p.id=c.default_demo_playlist_id AND p.status='published'
       WHERE d.device_digest=? AND d.device_type=? AND d.status='active' AND c.status='active'
+      AND c.starts_at<=UTC_TIMESTAMP() AND c.ends_at>UTC_TIMESTAMP()
       AND EXISTS(SELECT 1 FROM velotv_testing_campaign_windows w WHERE w.campaign_id=c.id AND w.starts_at<=UTC_TIMESTAMP() AND w.ends_at>UTC_TIMESTAMP())
       ORDER BY c.id DESC LIMIT 1\`,[deviceDigest,v.type]);
     if(!rows.length) return res.json({active:false});
     await pool.execute('UPDATE velotv_testing_devices SET last_seen_at=UTC_TIMESTAMP() WHERE id=?',[rows[0].id]);
-    res.json({active:true,testing_device_id:rows[0].id,campaign_id:rows[0].campaign_id,campaign_name:rows[0].campaign_name,ends_at:rows[0].ends_at,detailed_tracking:Boolean(rows[0].detailed_tracking),demo_playlist:rows[0].playlist_json?{version:rows[0].playlist_version,data:rows[0].playlist_json}:null});
+    let playlistData=rows[0].playlist_json;
+    if(typeof playlistData==='string'){try{playlistData=JSON.parse(playlistData);}catch{playlistData=null;}}
+    res.json({active:true,testing_device_id:rows[0].id,campaign_id:rows[0].campaign_id,campaign_name:rows[0].campaign_name,ends_at:rows[0].ends_at,detailed_tracking:Boolean(rows[0].detailed_tracking),demo_playlist:playlistData?{version:rows[0].playlist_version,data:playlistData}:null});
   });
 
   router.post('/api/apps/testing/events', async(req,res)=>{
     const v=eventSchema.parse(req.body),deviceDigest=digest(v.android_id);
     const [[device]]=await pool.execute(\`SELECT d.id,d.campaign_id,c.detailed_tracking FROM velotv_testing_devices d
       JOIN velotv_testing_campaigns c ON c.id=d.campaign_id WHERE d.device_digest=? AND d.device_type=? AND d.status='active'
-      AND c.status='active' AND EXISTS(SELECT 1 FROM velotv_testing_campaign_windows w WHERE w.campaign_id=c.id AND w.starts_at<=UTC_TIMESTAMP() AND w.ends_at>UTC_TIMESTAMP())
+      AND c.status='active' AND c.starts_at<=UTC_TIMESTAMP() AND c.ends_at>UTC_TIMESTAMP()
+      AND EXISTS(SELECT 1 FROM velotv_testing_campaign_windows w WHERE w.campaign_id=c.id AND w.starts_at<=UTC_TIMESTAMP() AND w.ends_at>UTC_TIMESTAMP())
       ORDER BY c.id DESC LIMIT 1\`,[deviceDigest,v.type]);
     if(!device) return res.status(403).json({error:true,message:'No active testing entitlement.'});
     if(!device.detailed_tracking) return res.json({accepted:false,tracking_disabled:true});
@@ -280,7 +305,7 @@ function testingRoutes(pool, key) {
 
   router.post('/api/apps/testing/feedback', async(req,res)=>{
     const v=z.object({android_id:z.string().regex(/^[a-f0-9]{16}$/i),type:z.number().int().positive().default(1),category:z.enum(['bug','playback','playlist','performance','ui','other']).default('other'),title:z.string().trim().min(3).max(160),description:z.string().trim().min(5).max(5000),severity:z.enum(['low','normal','high','critical']).default('normal')}).strict().parse(req.body);
-    const [[device]]=await pool.execute("SELECT id FROM velotv_testing_devices WHERE device_digest=? AND device_type=? AND status='active' ORDER BY id DESC LIMIT 1",[digest(v.android_id),v.type]);
+    const [[device]]=await pool.execute("SELECT d.id FROM velotv_testing_devices d JOIN velotv_testing_campaigns c ON c.id=d.campaign_id WHERE d.device_digest=? AND d.device_type=? AND d.status='active' AND c.status='active' AND EXISTS(SELECT 1 FROM velotv_testing_campaign_windows w WHERE w.campaign_id=c.id AND w.starts_at<=UTC_TIMESTAMP() AND w.ends_at>UTC_TIMESTAMP()) ORDER BY d.id DESC LIMIT 1",[digest(v.android_id),v.type]);
     if(!device) throw new HttpError(403,'No active testing enrollment.');
     const [r]=await pool.execute('INSERT INTO velotv_testing_feedback(testing_device_id,category,title,description,severity) VALUES (?,?,?,?,?)',[device.id,v.category,v.title,v.description,v.severity]);
     res.status(201).json({id:r.insertId});
