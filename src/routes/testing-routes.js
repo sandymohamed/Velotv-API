@@ -277,7 +277,7 @@ function testingRoutes(pool, key) {
       AND EXISTS(SELECT 1 FROM velotv_testing_campaign_windows w WHERE w.campaign_id=c.id AND w.starts_at<=UTC_TIMESTAMP() AND w.ends_at>UTC_TIMESTAMP())
       ORDER BY c.id DESC LIMIT 1`,[deviceDigest,v.type]);
     if(!rows.length) return res.json({active:false});
-    await pool.execute('UPDATE velotv_testing_devices SET last_seen_at=UTC_TIMESTAMP() WHERE id=?',[rows[0].id]);
+    await pool.execute('UPDATE velotv_testing_devices SET last_seen_at=UTC_TIMESTAMP(),last_playlist_version=COALESCE(?,last_playlist_version) WHERE id=?',[rows[0].playlist_version,rows[0].id]);
     let playlistData=rows[0].playlist_json;
     if(typeof playlistData==='string'){try{playlistData=JSON.parse(playlistData);}catch{playlistData=null;}}
     res.json({active:true,testing_device_id:rows[0].id,campaign_id:rows[0].campaign_id,campaign_name:rows[0].campaign_name,ends_at:rows[0].active_until,detailed_tracking:Boolean(rows[0].detailed_tracking),demo_playlist:playlistData?{version:rows[0].playlist_version,data:playlistData}:null});
