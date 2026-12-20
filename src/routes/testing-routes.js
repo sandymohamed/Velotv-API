@@ -32,6 +32,16 @@ const campaignSchema = z.object({
   default_demo_playlist_id: z.number().int().positive().nullable().optional(),
   status: z.enum(['draft','active','paused','completed']).default('draft')
 }).strict().refine(v => new Date(v.ends_at) > new Date(v.starts_at), {message:'End date must be after start date.'});
+const campaignPatchSchema = z.object({
+  name: z.string().trim().min(2).max(120).optional(),
+  description: z.string().trim().max(1000).optional(),
+  starts_at: z.string().datetime({offset:true}).optional(),
+  ends_at: z.string().datetime({offset:true}).optional(),
+  max_devices: z.number().int().min(20).max(100000).optional(),
+  auto_enrollment: z.boolean().optional(), auto_activation: z.boolean().optional(), detailed_tracking: z.boolean().optional(),
+  default_demo_playlist_id: z.number().int().positive().nullable().optional(),
+  status: z.enum(['draft','active','paused','completed']).optional()
+}).strict();
 const playlistSchema = z.object({
   name: z.string().trim().min(2).max(120),
   description: z.string().trim().max(500).default(''),
@@ -80,7 +90,7 @@ function testingRoutes(pool, key) {
 
   router.patch('/api/admin/console/testing/campaigns/:id', async (req,res) => {
     const id=z.coerce.number().int().positive().parse(req.params.id);
-    const v=campaignSchema.partial().strict().parse(req.body);
+    const v=campaignPatchSchema.parse(req.body);
     await transaction(pool,async db=>{
       const [[old]]=await db.execute('SELECT * FROM velotv_testing_campaigns WHERE id=? FOR UPDATE',[id]);
       if(!old) throw new HttpError(404,'Campaign not found.');
@@ -258,7 +268,7 @@ function testingRoutes(pool, key) {
   router.get('/api/apps/testing/status', async(req,res)=>{
     const v=z.object({android_id:z.string().regex(/^[a-f0-9]{16}$/i),type:z.coerce.number().int().positive().default(1)}).parse(req.query);
     const deviceDigest=digest(v.android_id);
-    const [rows]=await pool.execute(`SELECT d.id,d.status,d.campaign_id,c.name campaign_name,c.starts_at,c.ends_at,
+    const [rows]=await pool.execute(`SELECT d.id,d.status,d.campaign_id,c.name campaign_name,(SELECT MAX(w2.ends_at) FROM velotv_testing_campaign_windows w2 WHERE w2.campaign_id=c.id AND w2.starts_at<=UTC_TIMESTAMP() AND w2.ends_at>UTC_TIMESTAMP()) active_until,
       c.detailed_tracking,c.default_demo_playlist_id,p.version playlist_version,p.playlist_json
       FROM velotv_testing_devices d JOIN velotv_testing_campaigns c ON c.id=d.campaign_id
       LEFT JOIN velotv_testing_demo_playlists p ON p.id=c.default_demo_playlist_id AND p.status='published'
@@ -270,7 +280,7 @@ function testingRoutes(pool, key) {
     await pool.execute('UPDATE velotv_testing_devices SET last_seen_at=UTC_TIMESTAMP() WHERE id=?',[rows[0].id]);
     let playlistData=rows[0].playlist_json;
     if(typeof playlistData==='string'){try{playlistData=JSON.parse(playlistData);}catch{playlistData=null;}}
-    res.json({active:true,testing_device_id:rows[0].id,campaign_id:rows[0].campaign_id,campaign_name:rows[0].campaign_name,ends_at:rows[0].ends_at,detailed_tracking:Boolean(rows[0].detailed_tracking),demo_playlist:playlistData?{version:rows[0].playlist_version,data:playlistData}:null});
+    res.json({active:true,testing_device_id:rows[0].id,campaign_id:rows[0].campaign_id,campaign_name:rows[0].campaign_name,ends_at:rows[0].active_until,detailed_tracking:Boolean(rows[0].detailed_tracking),demo_playlist:playlistData?{version:rows[0].playlist_version,data:playlistData}:null});
   });
 
   router.post('/api/apps/testing/events', async(req,res)=>{
