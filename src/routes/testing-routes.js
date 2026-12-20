@@ -244,7 +244,7 @@ function testingRoutes(pool, key) {
   router.post('/api/apps/testing/register', async(req,res)=>{
     const v=z.object({android_id:z.string().regex(/^[a-f0-9]{16}$/i),type:z.number().int().positive().default(1),app_version:z.string().max(40).default(''),platform:z.enum(['android','android_tv']).default('android')}).strict().parse(req.body);
     const deviceDigest=digest(v.android_id);
-    const [campaigns]=await pool.execute("SELECT * FROM velotv_testing_campaigns WHERE status='active' AND starts_at<=UTC_TIMESTAMP() AND ends_at>UTC_TIMESTAMP() ORDER BY id DESC");
+    const [campaigns]=await pool.execute("SELECT * FROM velotv_testing_campaigns WHERE status='active' AND EXISTS(SELECT 1 FROM velotv_testing_campaign_windows w WHERE w.campaign_id=velotv_testing_campaigns.id AND w.starts_at<=UTC_TIMESTAMP() AND w.ends_at>UTC_TIMESTAMP()) ORDER BY id DESC");
     for(const campaign of campaigns){
       if(!campaign.auto_enrollment) continue;
       const result=await transaction(pool,async db=>{
@@ -273,7 +273,6 @@ function testingRoutes(pool, key) {
       FROM velotv_testing_devices d JOIN velotv_testing_campaigns c ON c.id=d.campaign_id
       LEFT JOIN velotv_testing_demo_playlists p ON p.id=c.default_demo_playlist_id AND p.status='published'
       WHERE d.device_digest=? AND d.device_type=? AND d.status='active' AND c.status='active'
-      AND c.starts_at<=UTC_TIMESTAMP() AND c.ends_at>UTC_TIMESTAMP()
       AND EXISTS(SELECT 1 FROM velotv_testing_campaign_windows w WHERE w.campaign_id=c.id AND w.starts_at<=UTC_TIMESTAMP() AND w.ends_at>UTC_TIMESTAMP())
       ORDER BY c.id DESC LIMIT 1`,[deviceDigest,v.type]);
     if(!rows.length) return res.json({active:false});
@@ -287,7 +286,7 @@ function testingRoutes(pool, key) {
     const v=eventSchema.parse(req.body),deviceDigest=digest(v.android_id);
     const [[device]]=await pool.execute(`SELECT d.id,d.campaign_id,c.detailed_tracking FROM velotv_testing_devices d
       JOIN velotv_testing_campaigns c ON c.id=d.campaign_id WHERE d.device_digest=? AND d.device_type=? AND d.status='active'
-      AND c.status='active' AND c.starts_at<=UTC_TIMESTAMP() AND c.ends_at>UTC_TIMESTAMP()
+      AND c.status='active'
       AND EXISTS(SELECT 1 FROM velotv_testing_campaign_windows w WHERE w.campaign_id=c.id AND w.starts_at<=UTC_TIMESTAMP() AND w.ends_at>UTC_TIMESTAMP())
       ORDER BY c.id DESC LIMIT 1`,[deviceDigest,v.type]);
     if(!device) return res.status(403).json({error:true,message:'No active testing entitlement.'});
