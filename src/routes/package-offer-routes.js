@@ -116,7 +116,7 @@ function packageOfferRoutes(pool, key) {
     const args = [resellerId ?? filter.reseller_id ?? null,filter.package_id ?? null];
     const where = 'WHERE (? IS NULL OR reseller_id=?) AND (? IS NULL OR package_id=?)';
     const params = [args[0],args[0],args[1],args[1]];
-    const [rows] = await pool.execute(`SELECT * FROM velotv_package_purchases ${where} ORDER BY created_at DESC,id DESC LIMIT 100 OFFSET ?`, [...params,filter.page*100]);
+    const [rows] = await pool.query(`SELECT * FROM velotv_package_purchases ${where} ORDER BY created_at DESC,id DESC LIMIT 100 OFFSET ?`, [...params,filter.page*100]);
     const [[{ count }]] = await pool.execute(`SELECT COUNT(*) AS count FROM velotv_package_purchases ${where}`, params);
     res.json({ rows, count });
   }

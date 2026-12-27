@@ -58,7 +58,7 @@ async function listResellers(pool, filters) {
   const from = `FROM resellers r LEFT JOIN velotv_reseller_memberships m ON m.reseller_id = r.id
     WHERE LOCATE(LOWER(?), LOWER(CONCAT_WS(' ',r.username,r.email,r.phone))) > 0 OR ? = ''`;
   const args = [filters.search, filters.search];
-  const [rows] = await pool.execute(`SELECT r.id, r.username, r.email, r.phone, r.agent_id,r.onboarding_pending,
+  const [rows] = await pool.query(`SELECT r.id, r.username, r.email, r.phone, r.agent_id,r.onboarding_pending,
     (SELECT username FROM velotv_agents WHERE id=r.agent_id) AS agent_name, m.plan_id,
     m.starts_at, m.expires_at, ${resellerState} AS state,
     (SELECT COUNT(*) FROM profiles p WHERE p.added_by_reseller_id = r.id) AS playlists
@@ -116,7 +116,7 @@ function adminRoutes(pool, key, paypal) {
   router.get('/api/admin/console/devices', async (req, res) => {
     const { search, page } = listInput.parse(req.query);
     const filter = `WHERE ? = '' OR LOCATE(LOWER(?), LOWER(COALESCE(d.android_id,d.mac,''))) > 0`;
-    const [rows] = await pool.execute(`SELECT d.id,d.android_id,d.mac,d.type,d.ExipiredAt AS expires_at,
+    const [rows] = await pool.query(`SELECT d.id,d.android_id,d.mac,d.type,d.ExipiredAt AS expires_at,
       d.status,d.created_at,r.username AS reseller,
       CASE WHEN d.status = 1 AND STR_TO_DATE(d.ExipiredAt,'%Y-%m-%d %H:%i:%s') > UTC_TIMESTAMP()
         THEN 'active'

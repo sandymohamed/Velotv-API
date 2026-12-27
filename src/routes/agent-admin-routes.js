@@ -20,7 +20,7 @@ function agentAdminRoutes(pool,key,mailer=null){
     const page=z.coerce.number().int().min(0).max(10000).default(0).parse(req.query.page);
     const search=z.string().trim().max(120).default('').parse(req.query.search);
     const filter="WHERE (?='' OR LOCATE(LOWER(?),LOWER(CONCAT_WS(' ',a.username,a.email,a.phone)))>0)";
-    const [rows]=await pool.execute(`SELECT a.id,a.username,a.email,a.phone,a.status,a.margin_bps,a.default_plan_id,a.created_at,
+    const [rows]=await pool.query(`SELECT a.id,a.username,a.email,a.phone,a.status,a.margin_bps,a.default_plan_id,a.created_at,
       w.amount AS balance,(SELECT COUNT(*) FROM resellers r WHERE r.agent_id=a.id) AS reseller_count,
       COALESCE((SELECT SUM(face_amount) FROM velotv_agent_transfers WHERE agent_id=a.id),0) AS sales_total,
       COALESCE((SELECT SUM(margin_amount) FROM velotv_agent_transfers WHERE agent_id=a.id),0) AS margin_total
