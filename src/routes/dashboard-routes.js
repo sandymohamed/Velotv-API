@@ -29,7 +29,7 @@ async function listDevices(pool, resellerId, filters) {
     WHERE (? = '' OR LOCATE(LOWER(?), LOWER(COALESCE(d.android_id, d.mac, ''))) > 0)
       AND (? = 'all' OR ${state} = ?)`;
   const args = [resellerId, filters.search, filters.search, filters.status, filters.status];
-  const [result] = await pool.execute(`SELECT d.id, d.mac, d.android_id, d.type, d.ExipiredAt AS expires_at,
+  const [result] = await pool.query(`SELECT d.id, d.mac, d.android_id, d.type, d.ExipiredAt AS expires_at,
     r.activations, last_use.created_at AS last_activation, ${state} AS state,
     r.last_id = (SELECT MAX(assignment.id) FROM reseller_devices assignment WHERE assignment.id_device = d.id) AS can_manage_playlists
     ${from} ORDER BY r.last_id DESC LIMIT 100 OFFSET ?`, [...args, filters.page * 100]);
