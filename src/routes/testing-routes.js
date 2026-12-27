@@ -270,7 +270,7 @@ function testingRoutes(pool, key) {
         .default("all")
         .parse(req.query.status);
       const [devices] = await pool.execute(
-        `SELECT id,campaign_id,CONCAT(LEFT(device_digest,8),'…') device_ref,device_type,app_version,platform,status,enrolled_at,approved_at,last_seen_at,last_playlist_version,last_playback_at,last_error_at,notes
+        `SELECT id,campaign_id,CONCAT(CONVERT(LEFT(device_digest,8) USING utf8mb4),'…') device_ref,device_type,app_version,platform,status,enrolled_at,approved_at,last_seen_at,last_playlist_version,last_playback_at,last_error_at,notes
       FROM velotv_testing_devices WHERE campaign_id=? AND (?='all' OR status=?) ORDER BY last_seen_at DESC,enrolled_at DESC`,
         [id, status, status],
       );
@@ -508,7 +508,7 @@ function testingRoutes(pool, key) {
       .default("all")
       .parse(req.query.status);
     const [feedback] = await pool.execute(
-      `SELECT f.*,CONCAT(LEFT(d.device_digest,8),'…') device_ref,c.name campaign
+      `SELECT f.*,CONCAT(CONVERT(LEFT(d.device_digest,8) USING utf8mb4),'…') device_ref,c.name campaign
       FROM velotv_testing_feedback f JOIN velotv_testing_devices d ON d.id=f.testing_device_id
       JOIN velotv_testing_campaigns c ON c.id=d.campaign_id WHERE (?='all' OR f.status=?) ORDER BY f.created_at DESC LIMIT 300`,
       [status, status],
