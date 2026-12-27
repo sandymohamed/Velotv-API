@@ -63,7 +63,7 @@ async function listResellers(pool, filters) {
     m.starts_at, m.expires_at, ${resellerState} AS state,
     (SELECT COUNT(*) FROM profiles p WHERE p.added_by_reseller_id = r.id) AS playlists
     ${from} ORDER BY r.id DESC LIMIT 50 OFFSET ?`, [...args, filters.page * 50]);
-  const [[{ count }]] = await pool.query(`SELECT COUNT(*) AS count ${from}`, args);
+  const [[{ count }]] = await pool.execute(`SELECT COUNT(*) AS count ${from}`, args);
   if (!rows.length) return { rows, count };
   const [usage] = await pool.execute(`SELECT rd.id_reseller, COUNT(DISTINCT d.id) AS devices,
     COUNT(DISTINCT u.id) AS users FROM (${ownership}) latest
@@ -116,7 +116,7 @@ function adminRoutes(pool, key, paypal) {
   router.get('/api/admin/console/devices', async (req, res) => {
     const { search, page } = listInput.parse(req.query);
     const filter = `WHERE ? = '' OR LOCATE(LOWER(?), LOWER(COALESCE(d.android_id,d.mac,''))) > 0`;
-    const [rows] = await pool.execute(`SELECT d.id,d.android_id,d.mac,d.type,d.ExipiredAt AS expires_at,
+    const [rows] = await pool.query(`SELECT d.id,d.android_id,d.mac,d.type,d.ExipiredAt AS expires_at,
       d.status,d.created_at,r.username AS reseller,
       CASE WHEN d.status = 1 AND STR_TO_DATE(d.ExipiredAt,'%Y-%m-%d %H:%i:%s') > UTC_TIMESTAMP()
         THEN 'active'
