@@ -67,7 +67,7 @@ function packageOfferRoutes(pool, key) {
 
   router.get('/api/admin/console/package-offers', async (req, res) => {
     const packageId = req.query.package_id == null ? null : id.parse(req.query.package_id);
-    const [offers] = await pool.execute(`SELECT o.*,p.package_name,p.package_amount AS base_amount,p.archived_at AS package_archived_at,
+    const [offers] = await pool.query(`SELECT o.*,p.package_name,p.package_amount AS base_amount,p.archived_at AS package_archived_at,
       o.enabled=1 AND p.enabled=1 AND p.archived_at IS NULL AND o.starts_at<=UTC_TIMESTAMP() AND UTC_TIMESTAMP()<o.ends_at AS in_window
       FROM velotv_package_offers o JOIN packages_reseller p ON p.id=o.package_id
       WHERE (? IS NULL OR o.package_id=?) ORDER BY o.id DESC LIMIT 500`, [packageId,packageId]);
