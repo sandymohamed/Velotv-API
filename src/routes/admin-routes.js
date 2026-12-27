@@ -58,12 +58,12 @@ async function listResellers(pool, filters) {
   const from = `FROM resellers r LEFT JOIN velotv_reseller_memberships m ON m.reseller_id = r.id
     WHERE LOCATE(LOWER(?), LOWER(CONCAT_WS(' ',r.username,r.email,r.phone))) > 0 OR ? = ''`;
   const args = [filters.search, filters.search];
-  const [rows] = await pool.execute(`SELECT r.id, r.username, r.email, r.phone, r.agent_id,r.onboarding_pending,
+  const [rows] = await pool.query(`SELECT r.id, r.username, r.email, r.phone, r.agent_id,r.onboarding_pending,
     (SELECT username FROM velotv_agents WHERE id=r.agent_id) AS agent_name, m.plan_id,
     m.starts_at, m.expires_at, ${resellerState} AS state,
     (SELECT COUNT(*) FROM profiles p WHERE p.added_by_reseller_id = r.id) AS playlists
     ${from} ORDER BY r.id DESC LIMIT 50 OFFSET ?`, [...args, filters.page * 50]);
-  const [[{ count }]] = await pool.execute(`SELECT COUNT(*) AS count ${from}`, args);
+  const [[{ count }]] = await pool.query(`SELECT COUNT(*) AS count ${from}`, args);
   if (!rows.length) return { rows, count };
   const [usage] = await pool.execute(`SELECT rd.id_reseller, COUNT(DISTINCT d.id) AS devices,
     COUNT(DISTINCT u.id) AS users FROM (${ownership}) latest
