@@ -31,6 +31,7 @@ async function start() {
 }
 
 start().catch(error => {
+  console.error('**** Startup failed:', error);
   console.error('Startup failed:', error.code || error.message);
   process.exitCode = 1;
 });

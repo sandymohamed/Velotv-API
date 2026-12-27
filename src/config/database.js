@@ -87,6 +87,7 @@ async function connectDatabase(env = process.env) {
     database,
     connectionLimit: Number(env.DB_CONNECTION_LIMIT || 10),
     queueLimit: Number(env.DB_QUEUE_LIMIT || 100),
+    enableCleartextPlugin: true,
   });
 }
 
