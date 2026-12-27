@@ -11,6 +11,7 @@ const { dashboardRoutes } = require('./routes/dashboard-routes');
 const { legacyRoutes } = require('./routes/legacy-routes');
 const { devicePlaylistsRoutes } = require('./routes/device-playlists-routes');
 const { providerActivityRoutes } = require('./routes/provider-activity-routes');
+const { testingRoutes } = require('./routes/testing-routes');
 const { passwordRoutes } = require('./routes/password-routes');
 
 function createApp(pool, key, paypal = null, verifyPlay = null, invitationMailer = null) {
@@ -68,6 +69,7 @@ function createApp(pool, key, paypal = null, verifyPlay = null, invitationMailer
   app.use(entitlementRoutes(pool, verifyPlay));
   app.use(devicePlaylistsRoutes(pool, Buffer.from(key, 'hex')));
   app.use(providerActivityRoutes(pool));
+  app.use(testingRoutes(pool, Buffer.from(key, 'hex')));
   app.use(legacyRoutes(pool, Buffer.from(key, 'hex'), paypal));
   app.use((_req, res) => res.status(404).json({ error: true, message: 'Route unavailable in this build' }));
   app.use((error, _req, res, next) => {
